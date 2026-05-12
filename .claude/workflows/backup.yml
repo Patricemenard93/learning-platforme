@@ -1,0 +1,92 @@
+# ============================================================
+# Workflow : Sauvegarde automatique base de données + fichiers
+# Planification : quotidienne à 02h00 (cron)
+# ============================================================
+
+name: backup-quotidien
+description: "Sauvegarde MySQL et uploads vers stockage local/distant"
+version: "1.0.0"
+schedule: "0 2 * * *"   # Cron : tous les jours à 02:00
+enabled: true
+
+env:
+  # Toutes les valeurs sensibles proviennent de .env — jamais hardcodees
+  db_host:       "${DB_HOST}"
+  db_name:       "${DB_NAME}"
+  db_user:       "${DB_USER}"
+  db_password:   "${DB_PASSWORD}"
+  backup_path:   "${BACKUP_PATH}"          # ex: /var/backups/cftp-l2c
+  uploads_path:  "${UPLOADS_PATH}"         # ex: /var/www/project/uploads
+  retention_days: 30
+  notify_email:  "${ADMIN_EMAIL}"
+
+steps:
+
+  - id: create_backup_dir
+    name: "Creer le repertoire de sauvegarde date"
+    type: shell
+    command: |
+      mkdir -p ${BACKUP_PATH}/$(date +%Y-%m-%d)
+
+  - id: dump_database
+    name: "Export MySQL compresse"
+    type: shell
+    depends_on: [create_backup_dir]
+    command: |
+      mysqldump \
+        --host=${DB_HOST} \
+        --user=${DB_USER} \
+        --password=${DB_PASSWORD} \
+        --single-transaction \
+        --routines \
+        --triggers \
+        ${DB_NAME} \
+      | gzip > ${BACKUP_PATH}/$(date +%Y-%m-%d)/db_$(date +%H%M%S).sql.gz
+    on_error: notify_admin
+
+  - id: archive_uploads
+    name: "Archive tar.gz du dossier uploads"
+    type: shell
+    depends_on: [create_backup_dir]
+    command: |
+      tar -czf \
+        ${BACKUP_PATH}/$(date +%Y-%m-%d)/uploads_$(date +%H%M%S).tar.gz \
+        -C ${UPLOADS_PATH} .
+    on_error: notify_admin
+
+  - id: verify_backup
+    name: "Verifier l'integrite des archives"
+    type: shell
+    depends_on: [dump_database, archive_uploads]
+    command: |
+      gzip -t ${BACKUP_PATH}/$(date +%Y-%m-%d)/*.sql.gz && \
+      tar -tzf ${BACKUP_PATH}/$(date +%Y-%m-%d)/*.tar.gz > /dev/null
+    on_error: notify_admin
+
+  - id: cleanup_old_backups
+    name: "Supprimer les sauvegardes de plus de 30 jours"
+    type: shell
+    depends_on: [verify_backup]
+    command: |
+      find ${BACKUP_PATH} -mindepth 1 -maxdepth 1 -type d \
+        -mtime +${retention_days} -exec rm -rf {} \;
+
+  - id: notify_admin
+    name: "Notifier l'administrateur en cas d'erreur"
+    type: email
+    trigger: on_error
+    to: "${ADMIN_EMAIL}"
+    subject: "[CFTP-L2C] ERREUR sauvegarde automatique"
+    body: |
+      La sauvegarde automatique du {{ date }} a rencontre une erreur.
+      Etape echouee : {{ failed_step }}
+      Message : {{ error_message }}
+      Veuillez verifier le serveur.
+
+notifications:
+  on_success:
+    type: log
+    path: "${LOG_PATH}/backup.log"
+  on_failure:
+    type: email
+    recipient: "${ADMIN_EMAIL}"

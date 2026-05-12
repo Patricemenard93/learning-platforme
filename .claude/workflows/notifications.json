@@ -1,0 +1,131 @@
+{
+  "_comment": "Workflow de notifications automatiques CFTP-L2C. Variables sensibles via .env.",
+
+  "name": "notifications-automatiques",
+  "version": "1.0.0",
+  "description": "Orchestration des notifications in-app et e-mail pour les evenements cles de la plateforme",
+  "enabled": true,
+
+  "triggers": {
+
+    "inscription_formation": {
+      "event": "user.enrolled",
+      "description": "Declanche quand un apprenant s'inscrit a une formation",
+      "channels": ["email", "in_app"],
+      "recipients": ["user", "admin"],
+      "templates": {
+        "user": {
+          "subject": "Inscription confirmee — {formation_titre}",
+          "body_file": "templates/email/inscription_user.html"
+        },
+        "admin": {
+          "subject": "[Admin] Nouvelle inscription — {user_nom} a {formation_titre}",
+          "body_file": "templates/email/inscription_admin.html"
+        }
+      },
+      "delay_seconds": 0
+    },
+
+    "nouveau_module": {
+      "event": "formation.module_added",
+      "description": "Notifie les inscrits quand un nouveau module est ajoute",
+      "channels": ["in_app", "email"],
+      "recipients": ["enrolled_users"],
+      "templates": {
+        "enrolled_users": {
+          "subject": "Nouveau contenu disponible — {formation_titre}",
+          "body_file": "templates/email/nouveau_module.html"
+        }
+      },
+      "delay_seconds": 300,
+      "batch": {
+        "enabled": true,
+        "size": 50,
+        "interval_seconds": 10
+      }
+    },
+
+    "reset_password": {
+      "event": "user.password_reset_requested",
+      "description": "Envoi du code de reinitialisation de mot de passe",
+      "channels": ["email"],
+      "recipients": ["user"],
+      "templates": {
+        "user": {
+          "subject": "Reinitialisation de votre mot de passe — CFTP-L2C",
+          "body_file": "templates/email/reset_password.html"
+        }
+      },
+      "delay_seconds": 0,
+      "expiry_seconds": 900,
+      "rate_limit": {
+        "max_attempts": 3,
+        "window_seconds": 3600
+      }
+    },
+
+    "formation_terminee": {
+      "event": "user.formation_completed",
+      "description": "Felicitations quand un apprenant termine une formation",
+      "channels": ["email", "in_app"],
+      "recipients": ["user"],
+      "templates": {
+        "user": {
+          "subject": "Felicitations ! Vous avez termine {formation_titre}",
+          "body_file": "templates/email/formation_terminee.html"
+        }
+      },
+      "delay_seconds": 0
+    },
+
+    "rapport_hebdomadaire": {
+      "event": "cron",
+      "schedule": "0 8 * * 1",
+      "description": "Rapport hebdomadaire admin chaque lundi a 8h",
+      "channels": ["email"],
+      "recipients": ["admin"],
+      "templates": {
+        "admin": {
+          "subject": "[Rapport] Activite de la semaine — CFTP-L2C",
+          "body_file": "templates/email/rapport_hebdo.html"
+        }
+      },
+      "data_sources": [
+        "new_inscriptions_count",
+        "active_users_count",
+        "modules_completed_count",
+        "new_formations_count"
+      ]
+    }
+  },
+
+  "channels": {
+    "email": {
+      "provider": "phpmailer",
+      "host": "${MAIL_HOST}",
+      "port": "${MAIL_PORT}",
+      "username": "${MAIL_USERNAME}",
+      "password": "${MAIL_PASSWORD}",
+      "from": "${MAIL_FROM_ADDRESS}",
+      "from_name": "CFTP-L2C",
+      "encryption": "tls"
+    },
+    "in_app": {
+      "table": "notifications",
+      "fields": {
+        "user_id": "recipient_id",
+        "message": "rendered_body",
+        "type": "event_name",
+        "is_read": 0,
+        "created_at": "now()"
+      }
+    }
+  },
+
+  "error_handling": {
+    "retry_attempts": 3,
+    "retry_delay_seconds": 60,
+    "on_final_failure": "log_and_alert_admin",
+    "log_path": "${LOG_PATH}/notifications.log"
+  }
+}

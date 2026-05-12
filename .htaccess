@@ -1,0 +1,118 @@
+# ═══════════════════════════════════════════════════════════════════════════════
+# CFTP-L2C — .htaccess Principal (sécurité & performance)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+# ── Options de base ─────────────────────────────────────────────────────────
+Options -Indexes -MultiViews
+ServerSignature Off
+
+# ── En-têtes de sécurité HTTP ────────────────────────────────────────────────
+<IfModule mod_headers.c>
+    # Empêche le MIME-sniffing
+    Header always set X-Content-Type-Options "nosniff"
+
+    # Bloque l'intégration dans des iframes tierces
+    Header always set X-Frame-Options "SAMEORIGIN"
+
+    # Filtre XSS (navigateurs anciens)
+    Header always set X-XSS-Protection "1; mode=block"
+
+    # Politique de referrer
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+
+    # Permissions matérielles
+    Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+
+    # Supprimer les en-têtes d'identification du serveur
+    Header always unset X-Powered-By
+    Header always unset Server
+
+    # HSTS (décommenter quand HTTPS est stable)
+    # Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+</IfModule>
+
+# ── Masquer la version PHP ───────────────────────────────────────────────────
+<IfModule mod_php.c>
+    php_flag  expose_php Off
+</IfModule>
+<IfModule mod_php8.c>
+    php_flag  expose_php Off
+</IfModule>
+
+# ── Protéger les fichiers sensibles ──────────────────────────────────────────
+<FilesMatch "\.(env|git|sql|log|bak|htpasswd|pem|key|csr|p12|pfx|cfg|conf|ini|json)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# Bloquer l'accès aux fichiers cachés (. prefix)
+<FilesMatch "^\.">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# ── Protéger le dossier config/ ───────────────────────────────────────────────
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^config(/.*)?$ - [F,L]
+</IfModule>
+
+# ── Bloquer les scripts de migration après utilisation ───────────────────────
+# Décommenter après avoir exécuté ces scripts :
+# <FilesMatch "^(setup_migrations|update_module_videos|fix_videos_v2)\.php$">
+#     Require all denied
+# </FilesMatch>
+
+# ── Bloquer les scanners / bots malveillants ─────────────────────────────────
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteCond %{HTTP_USER_AGENT} (havij|masscan|nikto|acunetix|sqlmap|nessus|dirbuster|nmap|w3af|skipfish) [NC]
+    RewriteRule .* - [F,L]
+</IfModule>
+
+# ── Bloquer les injections dans l'URL ────────────────────────────────────────
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteCond %{QUERY_STRING} ((\%3C)|<)[^>]*((\%3E)|>) [NC]
+    RewriteRule .* - [F,L]
+    RewriteCond %{QUERY_STRING} GLOBALS(=|\[|\%[0-9A-Z]{0,2}) [OR]
+    RewriteCond %{QUERY_STRING} _REQUEST(=|\[|\%[0-9A-Z]{0,2})
+    RewriteRule .* - [F,L]
+</IfModule>
+
+# ── Limite la taille des uploads ─────────────────────────────────────────────
+<IfModule mod_php8.c>
+    php_value upload_max_filesize 50M
+    php_value post_max_size       55M
+    php_value max_execution_time  120
+    php_value memory_limit        256M
+</IfModule>
+
+# ── Cache statique (performances) ────────────────────────────────────────────
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType image/jpeg        "access plus 1 month"
+    ExpiresByType image/png         "access plus 1 month"
+    ExpiresByType image/webp        "access plus 1 month"
+    ExpiresByType image/svg+xml     "access plus 1 month"
+    ExpiresByType text/css          "access plus 1 week"
+    ExpiresByType application/javascript "access plus 1 week"
+    ExpiresByType application/pdf   "access plus 1 month"
+</IfModule>
+
+# ── Compression Gzip ─────────────────────────────────────────────────────────
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html text/plain text/css
+    AddOutputFilterByType DEFLATE application/javascript application/json
+    AddOutputFilterByType DEFLATE image/svg+xml
+</IfModule>

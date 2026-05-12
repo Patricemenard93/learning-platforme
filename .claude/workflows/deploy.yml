@@ -1,0 +1,126 @@
+# ============================================================
+# Workflow : Déploiement en production
+# Declanche : manuellement ou via tag Git (ex: v1.x.x)
+# ============================================================
+
+name: deploy-production
+description: "Pipeline de deploiement securise vers le serveur de production"
+version: "1.0.0"
+trigger: manual   # ou: git_tag, git_push_main
+enabled: true
+
+env:
+  deploy_user:    "${DEPLOY_USER}"
+  deploy_host:    "${DEPLOY_HOST}"
+  deploy_path:    "${DEPLOY_PATH}"
+  git_branch:     "main"
+  backup_before:  true
+
+steps:
+
+  - id: pre_checks
+    name: "Verifications pre-deploiement"
+    type: validation
+    checks:
+      - name: "Tests unitaires"
+        command: "php vendor/bin/phpunit --testdox"
+        required: true
+      - name: "Lint PHP"
+        command: "find . -name '*.php' -exec php -l {} \\;"
+        required: true
+      - name: "Verifier .env de production"
+        command: "test -f .env.production"
+        required: true
+
+  - id: backup_production
+    name: "Sauvegarder la production avant deploiement"
+    type: workflow
+    uses: "workflows/backup.yml"
+    depends_on: [pre_checks]
+    condition: "${backup_before} == true"
+
+  - id: maintenance_on
+    name: "Activer le mode maintenance"
+    type: shell
+    depends_on: [backup_production]
+    command: |
+      ssh ${DEPLOY_USER}@${DEPLOY_HOST} \
+        "touch ${DEPLOY_PATH}/.maintenance"
+
+  - id: pull_latest
+    name: "Recuperer la derniere version Git"
+    type: shell
+    depends_on: [maintenance_on]
+    command: |
+      ssh ${DEPLOY_USER}@${DEPLOY_HOST} \
+        "cd ${DEPLOY_PATH} && git pull origin ${git_branch}"
+
+  - id: set_permissions
+    name: "Appliquer les permissions correctes"
+    type: shell
+    depends_on: [pull_latest]
+    command: |
+      ssh ${DEPLOY_USER}@${DEPLOY_HOST} "
+        find ${DEPLOY_PATH} -type f -name '*.php' -exec chmod 644 {} \\; &&
+        find ${DEPLOY_PATH} -type d -exec chmod 755 {} \\; &&
+        chmod 775 ${DEPLOY_PATH}/uploads
+      "
+
+  - id: run_migrations
+    name: "Executer les migrations SQL en attente"
+    type: shell
+    depends_on: [set_permissions]
+    command: |
+      ssh ${DEPLOY_USER}@${DEPLOY_HOST} \
+        "cd ${DEPLOY_PATH} && php setup_migrations.php --env=production"
+    on_error: rollback
+
+  - id: clear_cache
+    name: "Vider le cache PHP et sessions"
+    type: shell
+    depends_on: [run_migrations]
+    command: |
+      ssh ${DEPLOY_USER}@${DEPLOY_HOST} \
+        "php -r 'opcache_reset();' 2>/dev/null; find /tmp/sessions -type f -delete 2>/dev/null; true"
+
+  - id: maintenance_off
+    name: "Desactiver le mode maintenance"
+    type: shell
+    depends_on: [clear_cache]
+    command: |
+      ssh ${DEPLOY_USER}@${DEPLOY_HOST} \
+        "rm -f ${DEPLOY_PATH}/.maintenance"
+
+  - id: smoke_test
+    name: "Tests de sante post-deploiement"
+    type: http_check
+    depends_on: [maintenance_off]
+    checks:
+      - url: "${APP_BASE_URL}"
+        expected_status: 200
+      - url: "${APP_BASE_URL}/login.php"
+        expected_status: 200
+      - url: "${APP_BASE_URL}/api/health"
+        expected_status: 200
+    on_error: rollback
+
+  - id: rollback
+    name: "Retour a la version precedente (en cas d'erreur)"
+    type: shell
+    trigger: on_error
+    command: |
+      ssh ${DEPLOY_USER}@${DEPLOY_HOST} "
+        cd ${DEPLOY_PATH} && git reset --hard HEAD~1 &&
+        rm -f .maintenance
+      "
+    notify: "${ADMIN_EMAIL}"
+
+notifications:
+  on_success:
+    type: email
+    to: "${ADMIN_EMAIL}"
+    subject: "[CFTP-L2C] Deploiement reussi — v${APP_VERSION}"
+  on_failure:
+    type: email
+    to: "${ADMIN_EMAIL}"
+    subject: "[CFTP-L2C] ECHEC deploiement — intervention requise"

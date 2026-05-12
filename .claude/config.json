@@ -1,0 +1,95 @@
+{
+  "_comment": "CFTP-L2C — Configuration Claude Agent. Ne jamais inscrire de vraies clés ici. Utiliser des variables d'environnement via un fichier .env (non versionné).",
+
+  "project": {
+    "name": "CFTP-L2C Learning Platform",
+    "version": "1.0.0",
+    "environment": "${APP_ENV}",
+    "base_url": "${APP_BASE_URL}",
+    "locale": "fr_FR",
+    "timezone": "Europe/Paris"
+  },
+
+  "claude": {
+    "model": "claude-sonnet-4-6",
+    "max_tokens": 8192,
+    "temperature": 0.3,
+    "system_prompt_file": "prompts/system.md",
+    "timeout_seconds": 60
+  },
+
+  "database": {
+    "host": "${DB_HOST}",
+    "port": "${DB_PORT}",
+    "name": "${DB_NAME}",
+    "user": "${DB_USER}",
+    "password": "${DB_PASSWORD}",
+    "charset": "utf8mb4"
+  },
+
+  "email": {
+    "host": "${MAIL_HOST}",
+    "port": "${MAIL_PORT}",
+    "username": "${MAIL_USERNAME}",
+    "password": "${MAIL_PASSWORD}",
+    "from_address": "${MAIL_FROM_ADDRESS}",
+    "from_name": "CFTP-L2C",
+    "encryption": "tls"
+  },
+
+  "storage": {
+    "uploads_path": "${UPLOADS_PATH}",
+    "max_file_size_mb": 50,
+    "allowed_video_types": ["mp4", "webm", "ogg"],
+    "allowed_doc_types": ["pdf", "docx", "xlsx", "pptx", "zip"]
+  },
+
+  "security": {
+    "session_lifetime_seconds": 7200,
+    "csrf_token_expiry_seconds": 3600,
+    "login_rate_limit_attempts": 5,
+    "login_rate_limit_window_seconds": 900,
+    "password_min_length": 8,
+    "bcrypt_cost": 12
+  },
+
+  "workflows": {
+    "backup": {
+      "enabled": true,
+      "schedule": "0 2 * * *",
+      "retention_days": 30,
+      "destination": "${BACKUP_PATH}"
+    },
+    "notifications": {
+      "enabled": true,
+      "channels": ["email", "in_app"],
+      "batch_size": 50
+    },
+    "video_processing": {
+      "enabled": false,
+      "ffmpeg_path": "${FFMPEG_PATH}",
+      "output_quality": "720p"
+    }
+  },
+
+  "logging": {
+    "level": "${LOG_LEVEL}",
+    "path": "${LOG_PATH}",
+    "max_size_mb": 10,
+    "rotate_daily": true,
+    "exclude_sensitive_fields": ["password", "token", "credit_card"]
+  },
+
+  "agents": {
+    "code_reviewer": {
+      "enabled": true,
+      "prompt_file": "prompts/review.md",
+      "auto_trigger_on": ["pull_request", "commit"]
+    },
+    "content_moderator": {
+      "enabled": false,
+      "prompt_file": "prompts/moderation.md",
+      "scan_uploads": true
+    }
+  }
+}

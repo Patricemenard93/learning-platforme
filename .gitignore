@@ -1,0 +1,27 @@
+# Credentials & config sensible
+config/db.php
+
+# Uploads utilisateurs
+uploads/
+
+# Fichiers système macOS
+.DS_Store
+**/.DS_Store
+
+# Logs
+error_log
+*.log
+
+# Scripts utilitaires temporaires (migration, fix, etc.)
+fix_*.php
+setup_migrations.php
+update_module_videos.php
+
+# Dépendances PHP (Composer)
+vendor/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
